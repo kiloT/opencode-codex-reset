@@ -100,7 +100,7 @@ async function download(source, request) {
     redirect: "error",
     headers: {
       accept: source.api ? "application/json" : "text/html",
-      "user-agent": "opencode-codex-reset/0.1.0 (+https://github.com/kiloT/opencode-codex-reset)",
+      "user-agent": "opencode-codex-reset/0.1.1 (+https://github.com/kiloT/opencode-codex-reset)",
     },
   })
   if (!response.ok) throw Error(`HTTP ${response.status}`)

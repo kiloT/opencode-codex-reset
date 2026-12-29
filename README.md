@@ -27,7 +27,8 @@ Or add `"opencode-codex-reset@latest"` to the `plugins` array in `~/.config/open
 ## Use
 
 - **Click the status bar** or run **Codex Reset** from the command palette to open the overview.
-- **Settings** lets you select local time or UTC, change the check interval, enable forecast percentages and toggle notifications for new announcements.
+- **Settings** lets you select local time or UTC, change the check interval and enable forecast percentages.
+- **Reset notifications** are on by default. Each new announcement stays in the OpenCode window until you dismiss it. You can turn notifications off in Settings.
 - **`/codex-reset`** checks the sources on demand and posts a report in the current session. It works without the Desktop panel.
 
 The default interval is 30 minutes. Choose **Manual only** to turn off automatic checks. The interval selected in Desktop takes precedence over the config on the same machine. Some sources cache their results.

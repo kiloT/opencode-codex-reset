@@ -116,7 +116,13 @@ module.exports = plugin.defineWindow((ctx) => {
 		const next = snapshot.announcement;
 		if (next?.kind === "planned" && snapshot.status === "Reset announced" && next.at > previous.at) {
 			lastAnnouncement.Set({ ready: true, at: next.at });
-			if (preferences.Get().notify && previous.ready) toast.Info("Codex reset announced", windowText(snapshot.window));
+			if (preferences.Get().notify && previous.ready) {
+				toast.Show({
+					title: "Codex reset announced",
+					description: windowText(snapshot.window),
+					persistent: true
+				});
+			}
 		} else if (!previous.ready && snapshot.sources.some(({ postCount }) => postCount > 0)) {
 			lastAnnouncement.Set({ ready: true, at: 0 });
 		}
@@ -291,7 +297,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		return [
 			card([
 				ui.text("Notifications and display", { size: 16, bold: true }),
-				toggle("Reset notifications", "Notify me when OpenAI announces a reset.", prefs.notify, (notify) => set({ notify })),
+				toggle("Reset notifications", "Keep new reset announcements on screen until dismissed.", prefs.notify, (notify) => set({ notify })),
 				ui.divider({}),
 				toggle("Show forecast in the status bar", "Show the forecast when there’s no reset announcement.", prefs.showPercent,
 					(showPercent) => set({ showPercent }))

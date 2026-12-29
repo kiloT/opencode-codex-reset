@@ -3,16 +3,18 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import { runInNewContext } from "node:vm"
 
-test("the status bar uses OpenCode theme colors and keeps announced dates separate from odds", () => {
+function desktop(notify = true) {
   let receive, slot, dialog, changeTheme, refreshes = 0
+  const notifications = []
   const signal = { Connect() {} }
   const services = {
+    Toast: { Show(spec) { notifications.push({ ...spec }) } },
     Theme: { Changed: { Connect(fn) { changeTheme = fn } } },
     Dialog: { IsOpen: () => false },
     System: { UtcOffset: () => 10800 },
     Server: { OnEvent: () => ({ Connect(fn) { receive = fn } }) },
     Store: { Value(key, value) {
-      if (key === "codex-reset.settings") value = { ...value, showPercent: true }
+      if (key === "codex-reset.settings") value = { ...value, showPercent: true, notify }
       return { Get: () => value, Set(next) { value = next }, Changed: signal }
     } },
   }
@@ -27,6 +29,34 @@ test("the status bar uses OpenCode theme colors and keeps announced dates separa
     GetService: (id) => services[id], Disposing: signal, AddCommand() {}, AddDialog(spec) { dialog = spec },
     AddSlot(spec) { slot = spec; return { Refresh() { refreshes++ } } },
   })
+  return { receive, slot, dialog, changeTheme, services, notifications, refreshes: () => refreshes }
+}
+
+test("new reset announcements stay until dismissed and never repeat on refresh", () => {
+  const start = Date.parse("2026-12-29T08:00Z")
+  for (const notify of [true, false]) {
+    const { receive, notifications } = desktop(notify)
+    function announce(at, checkedAt) {
+      receive({ data: {
+        version: 2, sources: [], estimates: [], checkedAt, status: "Reset announced",
+        announcement: { kind: "planned", at },
+        window: { kind: "day", start, end: start + 86400000 },
+      } })
+    }
+    announce(start - 1, start)
+    assert.equal(notifications.length, 0)
+    announce(start, start + 1)
+    announce(start, start + 2)
+    assert.deepEqual(notifications, notify ? [{
+      title: "Codex reset announced",
+      description: "29 Dec 11:00 – 30 Dec 11:00",
+      persistent: true,
+    }] : [])
+  }
+})
+
+test("the status bar uses OpenCode theme colors and keeps announced dates separate from odds", () => {
+  const { receive, slot, dialog, changeTheme, services, refreshes } = desktop()
   function label() {
     const row = slot.render({ Handler: (fn) => fn }, { width: 600 }).children[0]
     assert.equal(row.props.fill, undefined)
@@ -55,9 +85,9 @@ test("the status bar uses OpenCode theme colors and keeps announced dates separa
   receive({ data: { ...data, checkedAt: start + 1, status: "No reset announced" } })
   assert.equal(label().text, "Codex reset · 90% within 24h")
   assert.equal(label().color, "text-interactive")
-  const before = refreshes
+  const before = refreshes()
   changeTheme()
-  assert.equal(refreshes, before + 1)
+  assert.equal(refreshes(), before + 1)
   for (const [status, color] of [
     ["Reset reported", "status-success"],
     ["Reset window passed", "status-warning"],
