@@ -1,0 +1,26 @@
+{
+  "name": "opencode-codex-reset",
+  "version": "0.1.0",
+  "description": "Track global Codex reset announcements, local time windows and 24/48-hour forecasts in OpenCode Desktop.",
+  "author": "kiloT",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kiloT/opencode-codex-reset.git"
+  },
+  "homepage": "https://github.com/kiloT/opencode-codex-reset#readme",
+  "bugs": "https://github.com/kiloT/opencode-codex-reset/issues",
+  "keywords": ["opencode", "opencode-plugin", "codex", "openai", "usage-limits"],
+  "type": "module",
+  "files": ["server.js", "forecast.mjs", "gui/init.js", "gui/plugin.toml"],
+  "exports": {
+    ".": "./server.js",
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@opencode/plugin": "^2.6.7"
+  }
+}

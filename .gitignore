@@ -1,0 +1,6 @@
+/quota/
+/node_modules/
+*.tgz
+.DS_Store
+.npmrc
+.env*

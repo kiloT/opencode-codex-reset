@@ -1,0 +1,14 @@
+id = "opencode-codex-reset"
+name = "opencode-codex-reset"
+version = "0.1.0"
+contract = "1.22"
+entry = "init.js"
+
+[[stores]]
+name = "codex-reset.settings"
+
+[[stores]]
+name = "codex-reset.last-announcement"
+
+[[stores]]
+name = "codex-reset.last-forecast"
