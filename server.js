@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin"
+import pkg from "./package.json" with { type: "json" }
 import { Rpc } from "@opencode/plugin/rpc"
 import { readFile } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -81,7 +82,8 @@ function createFeed(defaultMinutes, disabled) {
 }
 
 // Local plugins are imported separately for each project in the same server.
-const sharedFeeds = Symbol.for("opencode-codex-reset.feeds.v2")
+// An older feed retains its own parser and timer across a live plugin update.
+const sharedFeeds = Symbol.for(`opencode-codex-reset.feeds.${pkg.version}`)
 const feeds = globalThis[sharedFeeds] ??= new Map()
 
 export default Plugin.define({
