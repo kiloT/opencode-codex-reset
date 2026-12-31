@@ -37,6 +37,8 @@ The default interval is 30 minutes. Choose **Manual only** to turn off automatic
 
 The plugin looks for public posts by [Tibo Sottiaux](https://x.com/thsottiaux). It groups copies by post ID, distinguishes hints from announcements and tracks reports of completed resets. Relative dates such as “tomorrow” are interpreted in Pacific time before conversion to the display time zone. A day can span two local dates.
 
+If the announcement has no readable date, the plugin looks for a time range from Codex Reset Observatory or a deadline from codex-resets.site. The tracker must reference the same post and have a current forecast. The overview identifies the source of the estimate.
+
 For each of the next 24 and 48 hours, the plugin averages the available percentages separately and rounds the result to the nearest whole percent. The overview shows the input values and source count. Missing values do not count as zero. Forecasts older than two hours are excluded. Several sites may use the same underlying announcement.
 
 **Announcement sources:** [codex-reset.com](https://codex-reset.com/) (`codex-reset`), [Tibo Reset](https://tiboreset.com/X-posts) (`tibo-posts`), [Reset Tracker](https://reset-tracker.com/codex/) (`reset-tracker`) and [whenreset.dev](https://whenreset.dev/) (`whenreset`).

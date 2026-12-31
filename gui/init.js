@@ -214,7 +214,9 @@ module.exports = plugin.defineWindow((ctx) => {
 		if (window || snapshot.status === "Reset announced") {
 			summary.push(ui.text(windowText(window, false), { size: 17, bold: true, wrap: true }));
 		}
-		if (window?.kind === "day") {
+		if (window?.tracker) {
+			summary.push(ui.text(`Estimated by ${window.tracker}.`, { ...muted, wrap: true }));
+		} else if (window?.kind === "day") {
 			summary.push(ui.text("Only the day was announced. The exact time is unknown.", { ...muted, wrap: true }));
 		}
 		if (snapshot.status === "Reset announced" || snapshot.status === "Reset window passed") {

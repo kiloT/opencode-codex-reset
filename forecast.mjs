@@ -59,6 +59,7 @@ function codexResetsForecast({ snapshot }) {
     odds: { 24: forecast.chance, 48: forecast.chance48 },
     updatedAt: Date.parse(generatedAt),
     expiresAt: Date.parse(forecast.deadline ?? watch?.expiresAt),
+    deadline: Date.parse(forecast.deadline),
     promiseID: forecast.source === "watch" ? watch?.tweetUrl?.match(postLink)?.[1] : null,
   }
 }
@@ -73,6 +74,7 @@ function observatoryForecast({ schemaVersion, checkedAt, dataHealth, viewModel }
     odds: { 24: percent(probability24h), 48: percent(probability48h) },
     updatedAt: Date.parse(checkedAt), stale: dataHealth?.stale,
     expiresAt: Date.parse(notice?.expectedEndAt), promiseID: notice?.source?.match(postLink)?.[1],
+    rangeStart: notice?.expectedPrecision === "range" ? Date.parse(notice.expectedAt) : undefined,
   }
 }
 
@@ -100,7 +102,7 @@ async function download(source, request) {
     redirect: "error",
     headers: {
       accept: source.api ? "application/json" : "text/html",
-      "user-agent": "opencode-codex-reset/0.1.1 (+https://github.com/kiloT/opencode-codex-reset)",
+      "user-agent": "opencode-codex-reset/0.1.2 (+https://github.com/kiloT/opencode-codex-reset)",
     },
   })
   if (!response.ok) throw Error(`HTTP ${response.status}`)
@@ -148,38 +150,74 @@ function shiftDate(date, days) {
   return new Date(Date.parse(date) + days * day).toISOString().slice(0, 10)
 }
 
+const months = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ")
+const weekdays = "sun mon tue wed thu fri sat".split(" ")
+
+function targetDate(text, date) {
+  const iso = text.match(/\b(\d{4}-\d{2}-\d{2})\b/)
+  if (iso) return Number.isFinite(Date.parse(iso[1])) && shiftDate(iso[1], 0) === iso[1] ? iso[1] : null
+  const named = text.match(/\b(?:(\d{1,2})(?:st|nd|rd|th)?\s+)?(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?(?:\s+(\d{1,2})(?:st|nd|rd|th)?)?\b(?:,?\s+(\d{4}))?/i)
+  if (named && (named[1] || named[3])) {
+    const month = months.indexOf(named[2].slice(0, 3).toLowerCase()) + 1
+    const year = named[4] ?? Number(date.slice(0, 4)) + Number(date.slice(5, 7) === "12" && month === 1)
+    const value = `${year}-${String(month).padStart(2, "0")}-${(named[1] || named[3]).padStart(2, "0")}`
+    return Number.isFinite(Date.parse(value)) && shiftDate(value, 0) === value ? value : null
+  }
+  if (/\bday after tomorrow\b/i.test(text)) return shiftDate(date, 2)
+  if (/\btomorrow\b/i.test(text)) return shiftDate(date, 1)
+  const weekday = text.match(/\b(sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?)\b/i)
+  if (weekday) {
+    const delta = (weekdays.indexOf(weekday[1].slice(0, 3).toLowerCase()) - new Date(date).getUTCDay() + 7) % 7
+    return shiftDate(date, delta || (/\bnext\s/i.test(text) ? 7 : 0))
+  }
+  if (/\b(?:today|tonight|eod|end of (?:the )?day)\b/i.test(text)) return date
+}
+
 function windowFor(text, at) {
-  const date = pacific.format(at)
-  const target = /\btomorrow\b/i.test(text) ? shiftDate(date, 1) : date
-  const clock = text.match(/\b(1[0-2]|[1-9])(?::([0-5]\d))?\s*([ap])\.?m\.?\s*(PT|PST|PDT)\b/i)
+  const relative = text.match(/\bin\s+(~|about |around )?(\d{1,3})\s*(hours?|hrs?|minutes?|mins?)\b/i)
+  if (relative) return { end: at + Number(relative[2]) * (/^h/i.test(relative[3]) ? hour : 60_000),
+    timing: "clock", clockMode: relative[1] ? "around" : "at" }
+  const clock = text.match(/\b(0?[1-9]|1[0-2])(?::([0-5]\d))?\s*([ap])\.?m\.?\s*(P[DS]?T|UTC|GMT)\b/i)
+    ?? text.match(/\b([01]?\d|2[0-3]):([0-5]\d)()\s*(P[DS]?T|UTC|GMT)\b/i)
+  const utc = clock && /^(UTC|GMT)$/i.test(clock[4])
+  const date = utc ? new Date(at).toISOString().slice(0, 10) : pacific.format(at)
+  const target = targetDate(text, date)
+  if (target === null) return { end: at + day, timing: "unknown" }
   if (clock) {
-    const hours = Number(clock[1]) % 12 + (clock[3].toLowerCase() === "p" ? 12 : 0)
+    const hours = clock[3] ? Number(clock[1]) % 12 + (clock[3].toLowerCase() === "p" ? 12 : 0) : Number(clock[1])
     const relation = text.slice(0, clock.index).match(/\b(by|before|around|about|at)\s*$/i)?.[1].toLowerCase()
     const clockMode = relation === "by" || relation === "before" ? "by"
       : relation === "around" || relation === "about" ? "around" : "at"
-    return { end: localTime(target, hours, Number(clock[2] ?? 0)), timing: "clock", clockMode }
+    const minutes = Number(clock[2] ?? 0)
+    const end = utc ? Date.parse(target ?? date) + hours * hour + minutes * 60_000 : localTime(target ?? date, hours, minutes)
+    return { end, timing: "clock", clockMode }
   }
-  if (/\b(?:today|tonight|tomorrow|eod)\b/i.test(text)) {
+  if (target) {
     return { start: localTime(target), end: localTime(shiftDate(target, 1)), timing: "day", calendarDate: target }
   }
   return { end: at + day, timing: "unknown" }
 }
 
 function signals(post) {
-  const body = post.text.replace(/https?:\/\/\S+/g, "").replace(/[‘’]/g, "'")
-  if (!/\breset(?:s|ting)?\b/i.test(body)) return []
+  const body = post.text.replace(/https?:\/\/\S+/g, "").replace(/[‘’]/g, "'").replace(/^@\w+\s+/, "")
+  if (!/\breset(?:s|ting)?\b/i.test(body) && !/we're going, will be propagated by/i.test(body)) return []
   const events = []
   const sentences = body.split(/(?<=[.!?])\s+(?=[A-Z@])/)
   for (const [index, text] of sentences.entries()) {
     if (/\b(?:password|banked|reset credits?|reset cards?)\b/i.test(text)) continue
-    if (/\b(?:no reset|(?:won't|will not|not going to)\s+reset)\b.*\b(?:today|tonight|tomorrow)\b/i.test(text)) {
-      events.push({ kind: "negative", ...windowFor(text, post.at) })
+    if (/\b(?:no reset|(?:won't|will not|not going to)\s+reset)\b/i.test(text)) {
+      const timing = windowFor(text, post.at)
+      if (timing.timing !== "unknown") events.push({ kind: "negative", ...timing })
     } else if (/\b(?:maybe|might|could|how about|should (?:we|i)|if we)\b/i.test(text) || text.endsWith("?")) {
       if (/\breset\b/i.test(text)) events.push({ kind: "hint", ...windowFor(text, post.at) })
-    } else if (/\b(?:we(?:'ll| will)|i(?:'ll| will)|going to)\s+(?:(?:also|ship a|do another|do a)\s+)?reset\b|\bship a reset by\b|\breset\b.{0,45}\b(?:will (?:land|go live)|lands?|landing|scheduled)\b|\b(?:another (?:one|reset)|it)\b.{0,30}\b(?:tomorrow|lands? by)\b/i.test(text)) {
+    } else if (/^(?:(?:today|tomorrow)\s*=\s*reset|(?:today|tomorrow),? (?:we reset|there is another one)|reset (?:tomorrow|today|tonight|on|at|by|in \d)|we're going, will be propagated by)\b/i.test(text)
+      || /\b(?:we(?:'ll| will)|i(?:'ll| will)|going to)\s+(?:(?:also|ship a|do another|do a)\s+)?reset\b|\bship a reset by\b|\breset\b.{0,45}\b(?:will (?:land|go live)|lands?|landing|scheduled)\b|\b(?:another (?:one|reset)|it)\b.{0,30}\b(?:tomorrow|lands? by)\b/i.test(text)) {
       const next = sentences[index + 1] ?? ""
-      const timing = /^lands?\s+by\b/i.test(next) ? `${text} ${next}` : text
-      events.push({ kind: "planned", ...windowFor(timing, post.at) })
+      let timing = windowFor(text, post.at)
+      if (/^lands?\s+by\b/i.test(next) || (timing.timing === "unknown" && /^(?:see you |(?:today|tomorrow)\b|by \d|at \d)/i.test(next))) {
+        timing = windowFor(`${text} ${next}`, post.at)
+      }
+      events.push({ kind: "planned", ...timing })
     } else if (!/\b(?:not|never|won't|hasn't|haven't|waiting)\b/i.test(text)
       && /\breset\b.{0,35}\b(?:done(?: now)?|completed|propagated|landed|has been reset)\b|\b(?:we|i)(?:'ve| have)\s+reset\b/i.test(text)) {
       events.push({ kind: "complete" })
@@ -189,6 +227,26 @@ function signals(post) {
 }
 
 const normalized = (text) => text.toLowerCase().replace(/^@\w+\s+/, "").replace(/https?:\/\/\S+/g, "").replace(/[\s.!]+$/g, "").trim()
+
+function fresh({ stale, updatedAt, expiresAt }, now, complete) {
+  return !stale && Number.isFinite(updatedAt) && updatedAt <= now + 5 * 60_000
+    && now - updatedAt <= 2 * hour && !(updatedAt < complete?.at) && !(now >= expiresAt)
+}
+
+function trackerWindow(results, event, now, complete) {
+  let fallback
+  for (const { prediction: p, disabled, error, name } of results) {
+    if (disabled || error || !p || p.promiseID !== event.id || !fresh(p, now, complete)) continue
+    const { rangeStart: start, expiresAt: end, deadline } = p
+    if (Number.isFinite(start) && Number.isFinite(end) && start < end) {
+      return { timing: "day", start, end, calendarDate: pacific.format(start), tracker: name }
+    }
+    if (Number.isFinite(deadline) && deadline > now) {
+      fallback = { timing: "clock", end: deadline, clockMode: "by", tracker: name }
+    }
+  }
+  return fallback
+}
 
 export function forecast(results, now = Date.now()) {
   const posts = new Map()
@@ -217,6 +275,14 @@ export function forecast(results, now = Date.now()) {
   events.sort((a, b) => b.at - a.at)
   const planned = events.find((event) => event.kind === "planned" || event.kind === "negative")
   const complete = events.find((event) => event.kind === "complete")
+  if (planned?.kind === "planned" && planned.timing === "unknown") {
+    Object.assign(planned, trackerWindow(results, planned, now, complete))
+  }
+  // Trackers may still cite the original announcement after a follow-up repeats its date.
+  if (planned?.kind === "planned" && planned.timing !== "unknown" && !planned.tracker) {
+    planned.matchingIDs = events.filter(e => e.kind === "planned" && e.timing === planned.timing
+      && e.start === planned.start && e.end === planned.end && (!complete || e.at >= complete.at)).map(e => e.id)
+  }
   const hint = events.find((event) => event.kind === "hint" && now < event.end && (!complete || complete.at < event.at))
   const coverage = new Set(results.filter((source) => source.primary && source.posts.some(
     (post) => post.at <= now + 5 * 60_000 && post.at >= now - 2 * day,
@@ -257,8 +323,9 @@ export function format(results, state) {
       lines.push(`Time: **${prefix}${localClock.format(event.end)}** (local time).`)
     }
     if (event.timing === "day") {
-      lines.push(`Window (local time): **${localClock.format(event.start)} – ${localClock.format(event.end)}**. Only the day was specified.`)
+      lines.push(`Window (local time): **${localClock.format(event.start)} – ${localClock.format(event.end)}**.`)
     }
+    if (event.tracker) lines.push(`Estimated by ${event.tracker}.`)
     if (event.timing === "unknown") lines.push("**Date unknown · XX:XX**")
     if (event.kind === "planned") lines.push("No confirmation yet.")
     lines.push(`Same post tracked by: ${event.names.join(", ")}.`)
@@ -287,12 +354,11 @@ function trackerForecasts(results, { event, complete, now }) {
       return { ...source, postCount: posts.length, status: disabled ? "Off" : error ? "Unavailable"
         : posts.length ? `${posts.length} ${posts.length === 1 ? "post" : "posts"}` : "No recent posts" }
     }
-    const { updatedAt, stale, expiresAt, promiseID } = prediction
-    if (stale || !Number.isFinite(updatedAt) || updatedAt > now + 5 * 60_000 || now - updatedAt > 2 * hour
-      || updatedAt < complete?.at || now >= expiresAt) {
+    const { promiseID } = prediction
+    if (!fresh(prediction, now, complete)) {
       return { ...source, status: "Outdated forecast" }
     }
-    if (promiseID && (event?.id !== promiseID || now >= event.end)) {
+    if (promiseID && (now >= event?.end || (event?.id !== promiseID && !event?.matchingIDs?.includes(promiseID)))) {
       return { ...source, status: "No matching announcement" }
     }
     const odds = {}
@@ -327,6 +393,7 @@ export function desktopSnapshot(results, checkedAt, now = checkedAt) {
   if (event?.kind === "planned" && event.timing === "clock") {
     window = { kind: "clock", end: event.end, clockMode: event.clockMode }
   }
+  if (window && event.tracker) window.tracker = event.tracker
   return {
     version: 2, checkedAt, status, estimates, conflicts, window, sources,
     announcement: event ? { id: event.id, kind: event.kind, url: event.url, at: event.at, text: quote(event.text) } : null,
